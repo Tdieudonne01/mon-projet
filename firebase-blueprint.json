@@ -1,0 +1,92 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "Full user profile including roles and status.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "email": { "type": "string", "description": "User email" },
+        "displayName": { "type": "string", "description": "User display name" },
+        "photoURL": { "type": "string", "description": "User photo URL" },
+        "role": { "type": "string", "enum": ["admin", "user"], "description": "User role" },
+        "isBlocked": { "type": "boolean", "description": "Whether the user is blocked" },
+        "maxWidgets": { "type": "integer", "description": "Maximum number of widgets the user can create", "default": 5 },
+        "maxUploadGB": { "type": "number", "description": "Maximum GB of video uploads allowed", "default": 2 },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Account creation date" },
+        "lastActive": { "type": "string", "format": "date-time", "description": "Last activity date" },
+        "expiresAt": { "type": "string", "format": "date-time", "description": "Account expiration date" }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "UserSetting": {
+      "title": "User Settings",
+      "description": "User-specific settings, including API keys.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "ID of the user" },
+        "youtubeApiKey": { "type": "string", "description": "User-provided YouTube API key" }
+      },
+      "required": ["userId"]
+    },
+    "Widget": {
+      "title": "YouTube Live Widget",
+      "description": "Configuration for a YouTube Live embed widget.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique widget ID" },
+        "name": { "type": "string", "description": "Name of the widget" },
+        "channelId": { "type": "string", "description": "YouTube Channel ID" },
+        "sourceType": { "type": "string", "enum": ["live", "upload", "schedule"], "description": "Source of the video" },
+        "placeholderType": { "type": "string", "enum": ["image", "video"], "description": "Type of placeholder content" },
+        "placeholderUrl": { "type": "string", "description": "URL for the placeholder image or video" },
+        "placeholderBase64": { "type": "string", "description": "Base64 encoded placeholder image" },
+        "userId": { "type": "string", "description": "ID of the user who created the widget" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" },
+        "themeColor": { "type": "string", "description": "Accent color for the widget" },
+        "borderRadius": { "type": "string", "description": "Border radius for the widget" },
+        "fontFamily": { "type": "string", "description": "Font family for the widget" },
+        "customLiveText": { "type": "string", "description": "Custom text for live status" },
+        "showChannelName": { "type": "boolean", "description": "Whether to show the channel name" },
+        "showViewCount": { "type": "boolean", "description": "Whether to show the view count" },
+        "showChat": { "type": "boolean", "description": "Whether to show the YouTube chat" },
+        "customCss": { "type": "string", "description": "Custom CSS for the widget" },
+        "autoRefresh": { "type": "boolean", "description": "Whether to auto-refresh the widget" },
+        "refreshInterval": { "type": "integer", "description": "Interval for auto-refresh in minutes" },
+        "language": { "type": "string", "enum": ["fr", "en"], "description": "Widget language" },
+        "scheduledBroadcasts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "videoId": { "type": "string" },
+              "startTime": { "type": "string", "format": "date-time" },
+              "endTime": { "type": "string", "format": "date-time" },
+              "title": { "type": "string" },
+              "description": { "type": "string" },
+              "thumbnailUrl": { "type": "string" },
+              "isLocal": { "type": "boolean" }
+            },
+            "required": ["id", "videoId", "startTime"]
+          }
+        }
+      },
+      "required": ["name", "channelId", "sourceType", "userId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profiles"
+    },
+    "/users/{userId}/settings/main": {
+      "schema": "UserSetting",
+      "description": "User-specific settings"
+    },
+    "/widgets/{widgetId}": {
+      "schema": "Widget",
+      "description": "Collection of user-created widgets"
+    }
+  }
+}

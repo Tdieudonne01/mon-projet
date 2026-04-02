@@ -1,0 +1,171 @@
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: widgets
+// Document ID: {widgetId}
+// Fields:
+//   - id: string (optional)
+//   - name: string (required, min 1, max 100)
+//   - channelId: string (required, min 1, max 100)
+//   - sourceType: string (required, enum: ['live', 'upload', 'schedule'])
+//   - placeholderType: string (optional, enum: ['image', 'video'])
+//   - placeholderUrl: string (optional, URL format)
+//   - placeholderBase64: string (optional, base64)
+//   - userId: string (required, must match auth.uid)
+//   - createdAt: timestamp (required)
+//   - themeColor: string (optional, hex)
+//   - customLiveText: string (optional)
+//   - showChannelName: bool (optional)
+//   - borderRadius: string (optional)
+//   - fontFamily: string (optional)
+//   - animationStyle: string (optional, enum: ['pulse', 'glow', 'none'])
+//   - showViewCount: bool (optional)
+//   - language: string (optional, enum: ['fr', 'en'])
+//   - scheduledBroadcasts: list (optional, list of objects)
+//
+// Collection: users/{userId}/settings
+// Document ID: main
+// Fields:
+//   - youtubeApiKey: string (optional)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        (
+          (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+           get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin') ||
+          (request.auth.token.email == "dieudonnetoko773@gmail.com" && request.auth.token.email_verified == true)
+        );
+    }
+
+    function isNotBlocked() {
+      // If not authenticated, we don't block (public reads)
+      // If authenticated, check the user document
+      return !isAuthenticated() || (
+        !exists(/databases/$(database)/documents/users/$(request.auth.uid)) || (
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isBlocked', false) == false &&
+          (
+            !('expiresAt' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.expiresAt > request.time
+          )
+        )
+      );
+    }
+
+    function isEmailOwner() {
+      return isAuthenticated() && 
+             resource.data.email == request.auth.token.email && 
+             request.auth.token.email_verified == true;
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'createdAt']) &&
+             data.uid is string && data.uid == request.auth.uid &&
+             data.email is string && data.email.size() > 0 &&
+             data.role in ['admin', 'user'] &&
+             data.createdAt is timestamp &&
+             (data.get('isBlocked', false) is bool) &&
+             (data.get('expiresAt', timestamp.value(0)) is timestamp || !('expiresAt' in data)) &&
+             (data.get('maxWidgets', 5) is int && data.get('maxWidgets', 5) > 0) &&
+             (data.get('maxUploadGB', 2) is number && data.get('maxUploadGB', 2) > 0);
+    }
+
+    function isValidWidget(data) {
+      return data.keys().hasAll(['name', 'channelId', 'sourceType', 'userId', 'createdAt']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             data.channelId is string && data.channelId.size() > 0 && data.channelId.size() <= 100 &&
+             data.sourceType in ['live', 'upload', 'schedule'] &&
+             (data.get('placeholderType', 'image') in ['image', 'video']) &&
+             (data.get('placeholderUrl', '') == '' || (data.placeholderUrl is string && data.placeholderUrl.size() < 1000)) &&
+             (data.get('placeholderBase64', '') == '' || (data.placeholderBase64 is string && data.placeholderBase64.size() < 1048576)) &&
+             (data.get('themeColor', '#dc2626') is string && data.themeColor.matches("^#[0-9a-fA-F]{6}$")) &&
+             (data.get('customLiveText', '') is string && data.customLiveText.size() <= 100) &&
+             (data.get('showChannelName', true) is bool) &&
+             (data.get('borderRadius', '1.5rem') is string) &&
+             (data.get('fontFamily', 'Inter, sans-serif') is string) &&
+             (data.get('animationStyle', 'pulse') in ['pulse', 'glow', 'none']) &&
+             (data.get('showViewCount', true) is bool) &&
+             (data.get('language', 'fr') in ['fr', 'en']) &&
+             (data.get('scheduledBroadcasts', []) is list) &&
+             data.userId == request.auth.uid &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidSettings(data) {
+      return (data.get('youtubeApiKey', '') is string) &&
+             (data.get('userId', request.auth.uid) == request.auth.uid);
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /widgets/{widgetId} {
+      // Publicly readable for embedding, but only if it exists
+      allow read: if true;
+      
+      allow create: if isAuthenticated() && isNotBlocked() && isValidWidget(request.resource.data);
+      
+      allow update: if isAuthenticated() && isNotBlocked() && (isDocOwner() || isAdmin()) && isValidWidget(request.resource.data) &&
+                      request.resource.data.userId == resource.data.userId &&
+                      request.resource.data.createdAt == resource.data.createdAt;
+                      
+      allow delete: if isAuthenticated() && (isDocOwner() || isAdmin());
+    }
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin() || isEmailOwner();
+      
+      // Users can create their own profile, but only as 'user' and not blocked. Admins can create any profile.
+      allow create: if (isOwner(userId) && isValidUser(request.resource.data) && 
+                      request.resource.data.role == 'user' && 
+                      request.resource.data.get('isBlocked', false) == false) || 
+                      isAdmin();
+      
+      // Users can update their own profile, but not sensitive fields. Admins can update everything.
+      allow update: if (((isOwner(userId) || isEmailOwner()) && isValidUser(request.resource.data) && 
+                      request.resource.data.role == resource.data.role && 
+                      request.resource.data.get('isBlocked', false) == resource.data.get('isBlocked', false) &&
+                      request.resource.data.get('expiresAt', timestamp.value(0)) == resource.data.get('expiresAt', timestamp.value(0)) &&
+                      request.resource.data.get('maxWidgets', 5) == resource.data.get('maxWidgets', 5) &&
+                      request.resource.data.get('maxUploadGB', 2) == resource.data.get('maxUploadGB', 2)) || 
+                      isAdmin());
+
+      allow delete: if isAdmin();
+      
+      match /settings/{settingId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow write: if (isOwner(userId) && isNotBlocked() && isValidSettings(request.resource.data)) || isAdmin();
+      }
+    }
+
+    match /system/settings {
+      allow read: if true; // Publicly readable for maintenance mode check
+      allow write: if isAdmin();
+    }
+
+    match /test/{document=**} {
+      allow read: if true;
+    }
+  }
+}
